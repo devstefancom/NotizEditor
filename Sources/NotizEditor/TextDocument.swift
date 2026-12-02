@@ -79,8 +79,17 @@ final class TextDocument: ObservableObject, Identifiable {
         isDirty = true
         saveTimer?.invalidate()
         saveTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.save() }
+            Task { @MainActor in self?.saveAutomatically() }
         }
+    }
+
+    /// "Not Now" was answered to "Save as UTF-8?" – the automatic saving doesn't ask again after every pause in typing.
+    /// Switching notes, ⌘S and quitting still ask.
+    private var declinedUTF8 = false
+
+    private func saveAutomatically() {
+        if declinedUTF8, TextFile.encode(text, encoding: encoding, hasBOM: hasBOM, lineEnding: lineEnding) == nil { return }
+        save()
     }
 
     /// The file was renamed or moved in NotizEditor.
@@ -130,7 +139,8 @@ final class TextDocument: ObservableObject, Identifiable {
     }
 
     /// Writes the file if there are changes. Returns false if it couldn't (the reason was shown).
-    /// With `ask: false` a file another program has changed is left alone without asking (and false is returned).
+    /// With `ask: false` nothing is asked: a file another program has changed, or text the encoding can't hold, is left
+    /// unsaved (and false is returned).
     @discardableResult
     func save(force: Bool = false, ask: Bool = true) -> Bool {
         saveTimer?.invalidate()
@@ -159,7 +169,7 @@ final class TextDocument: ObservableObject, Identifiable {
             return true
         }
         guard var data = TextFile.encode(text, encoding: encoding, hasBOM: hasBOM, lineEnding: lineEnding) else {
-            return saveWithUnsupportedCharacters()
+            return ask ? saveWithUnsupportedCharacters() : false
         }
         if data.isEmpty, hasBOM { data = Data(TextEncodings.bom(encoding)) }
         do {
@@ -189,6 +199,7 @@ final class TextDocument: ObservableObject, Identifiable {
         alert.addButton(withTitle: L("Not Now"))
         guard alert.runModal() == .alertFirstButtonReturn else {
             saveTimer?.invalidate()
+            declinedUTF8 = true
             return false
         }
         encoding = .utf8
