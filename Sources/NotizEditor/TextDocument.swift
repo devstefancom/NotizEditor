@@ -47,7 +47,11 @@ final class TextDocument: ObservableObject, Identifiable {
     }
 
     static func modificationDate(_ url: URL) -> Date? {
-        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        // A fresh URL each time: a URL object keeps a value it has read once (until the next turn of the run loop), so
+        // the date right after saving would be the old one. Resolved, so a note that is a symbolic link is compared by
+        // its real file – the date of the link itself never changes.
+        try? URL(fileURLWithPath: url.path).resolvingSymlinksInPath()
+            .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     var changedOnDisk: Bool {
@@ -109,9 +113,26 @@ final class TextDocument: ObservableObject, Identifiable {
         }
     }
 
+    /// True while the question "keep my version or load the changed file?" is on screen.
+    private(set) static var isAskingAboutChange = false
+
+    /// The file was changed by another program while there are unsaved changes here.
+    /// Returns true if the text here should be kept (and saved over the file).
+    func askKeepMyVersion() -> Bool {
+        Self.isAskingAboutChange = true
+        defer { Self.isAskingAboutChange = false }
+        let alert = NSAlert()
+        alert.messageText = L("“%@” was changed by another program.", name)
+        alert.informativeText = L("Do you want to keep your version or load the changed file?")
+        alert.addButton(withTitle: L("Keep My Version"))
+        alert.addButton(withTitle: L("Load Changed File"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     /// Writes the file if there are changes. Returns false if it couldn't (the reason was shown).
+    /// With `ask: false` a file another program has changed is left alone without asking (and false is returned).
     @discardableResult
-    func save(force: Bool = false) -> Bool {
+    func save(force: Bool = false, ask: Bool = true) -> Bool {
         saveTimer?.invalidate()
         guard isDirty || force else { return true }
         guard existsOnDisk || force else {
@@ -119,6 +140,22 @@ final class TextDocument: ObservableObject, Identifiable {
             if !FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) { return false }
             // Deleted or moved away outside NotizEditor: don't bring it back silently.
             isDirty = false
+            return true
+        }
+        // Changed by another program since it was read or saved (another editor, iCloud, Dropbox …): the automatic
+        // saving must not overwrite that unasked – the other version would be lost.
+        if !force, changedOnDisk {
+            guard ask, !Self.isAskingAboutChange else { return false }
+            if askKeepMyVersion() { return save(force: true) }
+            do {
+                try reload()
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = L("The file couldn't be read.")
+                alert.runModal()
+                return false
+            }
+            NotificationCenter.default.post(name: .documentReloaded, object: self)
             return true
         }
         guard var data = TextFile.encode(text, encoding: encoding, hasBOM: hasBOM, lineEnding: lineEnding) else {

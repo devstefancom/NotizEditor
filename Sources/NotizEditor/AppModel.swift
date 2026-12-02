@@ -240,9 +240,9 @@ final class AppModel: ObservableObject {
 
     /// Returns false if a note still has unsaved changes afterwards.
     @discardableResult
-    func saveAll() -> Bool {
+    func saveAll(ask: Bool = true) -> Bool {
         var saved = true
-        for document in documents.values where !document.save() || document.isDirty { saved = false }
+        for document in documents.values where !document.save(ask: ask) || document.isDirty { saved = false }
         return saved
     }
 
@@ -267,17 +267,12 @@ final class AppModel: ObservableObject {
             selection = nil
             return
         }
-        guard document.changedOnDisk else { return }
+        guard document.changedOnDisk, !TextDocument.isAskingAboutChange else { return }
         if !document.isDirty {
             reloadDocument(document)
             return
         }
-        let alert = NSAlert()
-        alert.messageText = L("“%@” was changed by another program.", document.name)
-        alert.informativeText = L("Do you want to keep your version or load the changed file?")
-        alert.addButton(withTitle: L("Keep My Version"))
-        alert.addButton(withTitle: L("Load Changed File"))
-        if alert.runModal() == .alertFirstButtonReturn {
+        if document.askKeepMyVersion() {
             document.save(force: true)
         } else {
             reloadDocument(document)

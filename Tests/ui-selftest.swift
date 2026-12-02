@@ -193,6 +193,26 @@ enum SelfTest {
             check(model.searchResults.contains { $0.url.lastPathComponent == "Windows.txt" }, "Suche in allen Notizen findet Windows.txt")
             model.search = ""
 
+            // A note another program changed is not overwritten by the automatic saving
+            let shared = root.appendingPathComponent("Geteilt.txt")
+            try? "alt".write(to: shared, atomically: true, encoding: .utf8)
+            model.openFiles([shared])
+            await wait(0.3)
+            // The editor was shown anew after the folder was selected: use its current text view.
+            if let editor = model.textView {
+                editor.setSelectedRange(NSRange(location: 3, length: 0))
+                type(editor, " mein")
+            }
+            await wait(0.2)
+            try? "vom anderen Programm".write(to: shared, atomically: true, encoding: .utf8)
+            let date = Date().addingTimeInterval(5)
+            try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: shared.path)
+            let savedQuietly = model.document?.save(ask: false)
+            check(savedQuietly == false && file(shared) == "vom anderen Programm" && model.document?.isDirty == true,
+                  "Fremde Änderung wird nicht still überschrieben, eigener Text bleibt")
+            model.document?.save(force: true)
+            check(file(shared) == "alt mein", "„Meine Version behalten“ sichert den eigenen Text")
+
             // Command line: piped text becomes a new note
             // (the tool writes the text to a file "notizeditor.XXXX" in the temporary folder, as mktemp does)
             func hexPath(_ url: URL) -> String { Data(url.path.utf8).map { String(format: "%02x", $0) }.joined() }

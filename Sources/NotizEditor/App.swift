@@ -63,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillResignActive(_ notification: Notification) {
-        model.saveAll()
+        // No question while switching to another app; a note another program changed is asked about on return.
+        model.saveAll(ask: false)
     }
 
     /// Files dropped on the Dock icon, "Open With", and the notizeditor:// links of the command line tool.
