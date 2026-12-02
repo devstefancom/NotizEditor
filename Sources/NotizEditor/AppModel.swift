@@ -195,10 +195,10 @@ final class AppModel: ObservableObject {
         let file = URL(fileURLWithPath: path)
         switch url.host {
         case "open":
+            // Only files that exist: the command line tool creates missing ones itself ("notizeditor new.txt").
+            // Such a link can also come from a web page or a mail – it must never create a file anywhere.
+            guard FileManager.default.fileExists(atPath: path) else { NSSound.beep(); return }
             if let line = items["line"].flatMap(Int.init) { pendingLine = line }
-            if !FileManager.default.fileExists(atPath: path) {
-                FileManager.default.createFile(atPath: path, contents: Data())   // like "cot new.txt"
-            }
             openFiles([file])
             if let line = pendingLine, document?.url == file.standardizedFileURL, let textView {
                 pendingLine = nil

@@ -31,6 +31,8 @@ for FILE in "$@"; do
         /*) ABS="$FILE" ;;
         *) ABS="$PWD/$FILE" ;;
     esac
+    # Missing files are created here, not by the app: a notizeditor:// link from a web page must not create files.
+    [ -e "$ABS" ] || : > "$ABS" || continue
     URL="notizeditor://open?path=$(hex "$ABS")"
     [ -n "$LINE" ] && URL="$URL&line=$LINE"
     /usr/bin/open -b "$APP_ID" "$URL"

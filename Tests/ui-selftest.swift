@@ -258,6 +258,10 @@ enum SelfTest {
             check(FileManager.default.fileExists(atPath: foreign.path) && model.document?.url == before,
                   "notizeditor://new löscht keine fremde Datei")
             try? FileManager.default.removeItem(at: foreign)
+            let invented = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-erfunden.txt")
+            model.handle(URL(string: "notizeditor://open?path=\(hexPath(invented))")!)
+            await wait(0.3)
+            check(!FileManager.default.fileExists(atPath: invented.path), "notizeditor://open legt keine Datei an")
 
             let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("notizeditor.selftest")
             try? "aus dem Terminal".write(to: temporary, atomically: true, encoding: .utf8)
