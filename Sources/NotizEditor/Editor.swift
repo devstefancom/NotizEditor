@@ -81,7 +81,7 @@ struct EditorContainer: NSViewRepresentable {
 }
 
 @MainActor
-final class EditorCoordinator: NSObject, NSTextViewDelegate {
+final class EditorCoordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
     let model: AppModel
     private(set) weak var textView: EditorTextView?
     private weak var ruler: LineNumberRuler?
@@ -99,6 +99,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate {
             let reloaded = note.object as? TextDocument
             Task { @MainActor in
                 guard let self, let document = reloaded, document === self.document else { return }
+                self.model.find.resetScope()
                 self.textView?.invalidateLines()
                 self.applyAttributes()
                 self.textView?.highlight(immediately: true)
@@ -141,6 +142,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate {
             old.scrollPosition = scrollView?.contentView.bounds.origin ?? .zero
         }
         self.document = document
+        document.storage.delegate = self
+        model.find.resetScope()
         textView.clearExtraCarets()
         textView.findMatches = []
         if layoutManager.textStorage !== document.storage { layoutManager.replaceTextStorage(document.storage) }
@@ -267,6 +270,17 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate {
                 guard let self, let textView = self.textView else { return }
                 self.model.find.updateMatches(in: textView)
             }
+        }
+    }
+
+    // MARK: - NSTextStorageDelegate
+
+    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        MainActor.assumeIsolated {
+            guard textStorage === document?.storage else { return }
+            model.find.textEdited(editedRange, changeInLength: delta)
         }
     }
 

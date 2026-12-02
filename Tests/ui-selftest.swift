@@ -114,6 +114,25 @@ enum SelfTest {
             check(textView.string == "anna at x.de, bob at y.de", "Alle ersetzen mit $1")
             model.document?.undoManager.undo()
             check(textView.string == "anna@x.de, bob@y.de", "Alle ersetzen ist ein Rückgängig-Schritt")
+
+            // "Only in the selected text" stays on the selected text – also after typing and in another note
+            find.useRegex = false
+            find.query = "o"
+            find.replacement = "0"
+            textView.setSelectedRange(NSRange(location: 11, length: 8))   // "bob@y.de"
+            find.inSelection = true
+            find.updateMatches(in: textView)
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+            type(textView, "Notiz von heute ")
+            find.replaceAll(in: textView)
+            check(textView.string == "Notiz von heute anna@x.de, b0b@y.de", "In der Auswahl ersetzen trifft nach dem Tippen dieselbe Stelle")
+            let other = root.appendingPathComponent("Andere.txt")
+            try? "foo foo".write(to: other, atomically: true, encoding: .utf8)
+            model.openFiles([other])
+            await wait(0.3)
+            find.replaceAll(in: textView)
+            check(textView.string == "foo foo", "Ohne Auswahl ersetzt „Nur in der Auswahl“ nichts – auch nicht in einer anderen Notiz")
+            find.inSelection = false
             find.hide(in: textView)
 
             // Line commands

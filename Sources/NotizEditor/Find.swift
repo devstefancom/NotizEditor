@@ -18,13 +18,35 @@ final class FindModel: ObservableObject {
     @Published private(set) var currentIndex: Int?
     @Published private(set) var error: String?
     private(set) var matches: [NSRange] = []
-    /// The selection when "In selection" was switched on.
+    /// The selection when "In selection" was switched on. It follows edits of the note (see `textEdited`) and is
+    /// forgotten when another note is shown.
     private var scope: NSRange?
+    /// Look-arounds may see the text outside the searched area, and ^ and $ only match at real line starts and ends.
+    private let areaOptions: NSRegularExpression.MatchingOptions = [.withTransparentBounds, .withoutAnchoringBounds]
 
     func show(replace: Bool, focus: Bool = true) {
         isVisible = true
         if replace { showReplace = true }
         if focus { focusRequest += 1 }
+    }
+
+    /// Another note is shown, or the note was read again from the disk.
+    func resetScope() { scope = nil }
+
+    /// The note was edited (`range` is the new text, `delta` the change in length): "In selection" keeps covering the
+    /// same text. An edit across its edge makes it forget the area – then nothing is found until text is selected again.
+    func textEdited(_ range: NSRange, changeInLength delta: Int) {
+        guard let old = scope else { return }
+        let replacedEnd = NSMaxRange(range) - delta   // where the replaced text ended before the edit
+        if replacedEnd <= old.location {
+            scope = NSRange(location: max(0, old.location + delta), length: old.length)
+        } else if range.location >= NSMaxRange(old) {
+            return
+        } else if range.location >= old.location, replacedEnd <= NSMaxRange(old) {
+            scope = NSRange(location: old.location, length: max(0, old.length + delta))
+        } else {
+            scope = nil
+        }
     }
 
     func hide(in textView: EditorTextView?) {
@@ -67,10 +89,12 @@ final class FindModel: ObservableObject {
         let length = (string as NSString).length
         if inSelection, scope == nil, textView.selectedRange().length > 0 { scope = textView.selectedRange() }
         if !inSelection { scope = nil }
-        var range = scope ?? NSRange(location: 0, length: length)
-        if NSMaxRange(range) > length { range = NSRange(location: 0, length: length) }
+        // "In selection" without selected text searches nothing – not the whole note, where Replace All would reach
+        // text that was never meant.
+        var range = inSelection ? scope ?? NSRange(location: 0, length: 0) : NSRange(location: 0, length: length)
+        if NSMaxRange(range) > length { range = NSRange(location: 0, length: 0) }
         var found: [NSRange] = []
-        regex.enumerateMatches(in: string, range: range) { match, _, stop in
+        regex.enumerateMatches(in: string, options: areaOptions, range: range) { match, _, stop in
             guard let match, match.range.length > 0 else { return }
             found.append(match.range)
             if found.count >= 20_000 { stop.pointee = true }
@@ -115,7 +139,7 @@ final class FindModel: ObservableObject {
         guard let regex = regex() else { return }
         let selection = textView.selectedRange()
         let string = textView.string
-        if let match = regex.firstMatch(in: string, range: selection), NSEqualRanges(match.range, selection) {
+        if let match = regex.firstMatch(in: string, options: areaOptions, range: selection), NSEqualRanges(match.range, selection) {
             let text = regex.replacementString(for: match, in: string, offset: 0, template: template)
             textView.replace(selection, with: text, select: false)
             updateMatches(in: textView)
@@ -131,17 +155,16 @@ final class FindModel: ObservableObject {
         // Match in the whole search area again and keep each result. Matching inside its own range would fail for
         // patterns that look at what comes after (lookahead, \B …) – and the match would be replaced by nothing.
         let length = (string as NSString).length
-        var area = scope ?? NSRange(location: 0, length: length)
-        if NSMaxRange(area) > length { area = NSRange(location: 0, length: length) }
+        var area = inSelection ? scope ?? NSRange(location: 0, length: 0) : NSRange(location: 0, length: length)
+        if NSMaxRange(area) > length { area = NSRange(location: 0, length: 0) }
         var replacements: [NSRange: String] = [:]
-        regex.enumerateMatches(in: string, range: area) { match, _, _ in
+        regex.enumerateMatches(in: string, options: areaOptions, range: area) { match, _, _ in
             guard let match, match.range.length > 0 else { return }
             replacements[match.range] = regex.replacementString(for: match, in: string, offset: 0, template: template)
         }
         let ranges = matches.filter { replacements[$0] != nil }
         guard !ranges.isEmpty else { NSSound.beep(); return }
         textView.edit(ranges, selectInserted: true) { replacements[$0] ?? (string as NSString).substring(with: $0) }
-        scope = nil
         updateMatches(in: textView)
         textView.collapseToMainSelection()
     }
