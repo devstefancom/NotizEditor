@@ -111,11 +111,21 @@ enum Scripts {
             do {
                 try process.run()
                 DispatchQueue.global().async {
-                    stdin.fileHandleForWriting.write(Data(text.utf8))
+                    // A script that doesn't read its input may have ended already: then writing fails (broken pipe).
+                    // The throwing call reports that instead of ending NotizEditor (SIGPIPE is ignored, see AppDelegate).
+                    try? stdin.fileHandleForWriting.write(contentsOf: Data(text.utf8))
                     try? stdin.fileHandleForWriting.close()
                 }
+                // Error output is read at the same time: a script that writes a lot of it would otherwise wait forever.
+                var errors = Data()
+                let errorsRead = DispatchGroup()
+                errorsRead.enter()
+                DispatchQueue.global().async {
+                    errors = stderr.fileHandleForReading.readDataToEndOfFile()
+                    errorsRead.leave()
+                }
                 result = stdout.fileHandleForReading.readDataToEndOfFile()
-                let errors = stderr.fileHandleForReading.readDataToEndOfFile()
+                errorsRead.wait()
                 process.waitUntilExit()
                 if process.terminationStatus != 0 {
                     failure = String(decoding: errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,7 +152,7 @@ enum Scripts {
                     alert.runModal()
                     return
                 }
-                var newText = String(decoding: printed, as: UTF8.self)
+                var newText = TextFile.normalizeLineEndings(String(decoding: printed, as: UTF8.self))
                 if newText.hasSuffix("\n"), !text.hasSuffix("\n"), output.hasPrefix("replace") { newText.removeLast() }
                 apply(newText, output: output, range: range, model: model, scriptName: title(script))
             }

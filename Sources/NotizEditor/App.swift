@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A script (Scripts menu) that ends without reading its input must not take NotizEditor down with it.
+        signal(SIGPIPE, SIG_IGN)
         #if SELFTEST
         SelfTest.run(model)
         #else
