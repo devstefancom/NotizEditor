@@ -73,6 +73,13 @@ struct EditorContainer: NSViewRepresentable {
         return scrollView
     }
 
+    /// The editor disappears (a folder was selected): the note's text must let go of its layout, otherwise every
+    /// return of the editor adds one more that is laid out on each keystroke.
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: EditorCoordinator) {
+        guard let layoutManager = (scrollView.documentView as? NSTextView)?.layoutManager else { return }
+        layoutManager.textStorage?.removeLayoutManager(layoutManager)
+    }
+
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         if let textView = context.coordinator.textView { model.textView = textView }
         context.coordinator.show(document)
