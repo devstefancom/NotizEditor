@@ -219,6 +219,23 @@ enum SelfTest {
             check(FileManager.default.fileExists(atPath: moved.path), "Notiz in den Ordner verschoben")
             check(model.document?.url == moved && model.selection == moved, "Offene Notiz folgt dem Verschieben")
             check(model.node(for: folder)?.noteCount == 1, "Ordner zählt 1 Notiz")
+            model.rename(folder, to: "Archiv alt")
+            let renamedNote = root.appendingPathComponent("Archiv alt/Einkauf.txt").standardizedFileURL
+            check(model.document?.url == renamedNote && AppSettings.shared.lastOpened == renamedNote.path,
+                  "Ordner umbenannt: offene Notiz und „zuletzt geöffnet“ folgen")
+
+            // Duplicating a note that is a symbolic link makes a real copy
+            let real = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-echt.txt")
+            try? "echt".write(to: real, atomically: true, encoding: .utf8)
+            let link = root.appendingPathComponent("Verknüpft.txt")
+            try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+            model.reloadTree()
+            model.duplicate(link.standardizedFileURL)
+            let copy = root.appendingPathComponent(L("%@ copy", "Verknüpft") + ".txt")
+            let copyIsLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: copy.path)) != nil
+            check(FileManager.default.fileExists(atPath: copy.path) && !copyIsLink && file(copy) == "echt",
+                  "Duplikat einer verknüpften Notiz ist eine echte Kopie")
+            try? FileManager.default.removeItem(at: real)
 
             // Search across notes
             model.search = "Zeile"

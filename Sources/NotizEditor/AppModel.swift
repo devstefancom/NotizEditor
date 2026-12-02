@@ -180,7 +180,18 @@ final class AppModel: ObservableObject {
     }
 
     func closeOtherFile(_ url: URL) {
-        documents[url]?.save()
+        // Unsaved text is not dropped: if the file can't be written right now, it stays in the list.
+        if let document = documents[url], !document.save() || document.isDirty {
+            if !FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) {
+                let alert = NSAlert()
+                alert.messageText = L("The folder of “%@” is not available right now.", document.name)
+                alert.informativeText = L("Your changes are kept and saved as soon as the folder is back. Don't quit NotizEditor until then.")
+                alert.runModal()
+            } else {
+                NSSound.beep()
+            }
+            return
+        }
         documents[url] = nil
         otherFiles.removeAll { $0 == url }
         settings.otherFiles = otherFiles.map(\.path)
@@ -423,14 +434,18 @@ final class AppModel: ObservableObject {
         relocating = true
         selection = selection.map(mapped)
         relocating = false
-        if settings.lastOpened == old.path { settings.lastOpened = new.path }
+        if settings.lastOpened == old.path {
+            settings.lastOpened = new.path
+        } else if settings.lastOpened.hasPrefix(old.path + "/") {   // a note inside a moved folder
+            settings.lastOpened = new.path + settings.lastOpened.dropFirst(old.path.count)
+        }
     }
 
     /// Drag and drop in the sidebar: moves notes within the notes folder, copies files from the Finder.
     @discardableResult
     func drop(_ urls: [URL], into folder: URL) -> Bool {
         var changed = false
-        for url in urls.map(\.standardizedFileURL) {
+        for url in urls.map(\.standardizedFileURL) where url.isFileURL {   // not web links dragged from a browser
             if url.deletingLastPathComponent() == folder { continue }
             if folder == url || folder.path.hasPrefix(url.path + "/") { continue }   // a folder into itself
             let target = uniqueURL(in: folder, name: url.lastPathComponent)
@@ -458,7 +473,8 @@ final class AppModel: ObservableObject {
         documents[url]?.save()
         let target = uniqueURL(in: url.deletingLastPathComponent(), name: name)
         do {
-            try FileManager.default.copyItem(at: url, to: target)
+            // From the real file: a copy of a symbolic link would be a second link to the same text, not a copy.
+            try FileManager.default.copyItem(at: url.resolvingSymlinksInPath(), to: target)
         } catch {
             NSAlert(error: error).runModal()
             return
@@ -532,7 +548,8 @@ final class AppModel: ObservableObject {
     func openSearchResult(_ url: URL) {
         selection = url
         let word = search.split(separator: " ").first.map(String.init) ?? search
-        find.query = word
+        // The find bar may be set to regular expressions: then "(", "." or "?" in the word must count as such.
+        find.query = find.useRegex ? NSRegularExpression.escapedPattern(for: word) : word
         find.show(replace: false, focus: false)
         DispatchQueue.main.async { [weak self] in
             guard let self, let textView = self.textView else { return }
