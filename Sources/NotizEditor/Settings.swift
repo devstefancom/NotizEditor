@@ -22,7 +22,12 @@ final class AppSettings: ObservableObject {
     @Published var showInvisibles: Bool { didSet { defaults.set(showInvisibles, forKey: "showInvisibles") } }
     @Published var highlightCurrentLine: Bool { didSet { defaults.set(highlightCurrentLine, forKey: "highlightCurrentLine") } }
     @Published var showPageGuide: Bool { didSet { defaults.set(showPageGuide, forKey: "showPageGuide") } }
-    @Published var pageGuideColumn: Int { didSet { defaults.set(pageGuideColumn, forKey: "pageGuideColumn") } }
+    @Published var pageGuideColumn: Int {
+        didSet {
+            if !(1...1000).contains(pageGuideColumn) { pageGuideColumn = min(max(pageGuideColumn, 1), 1000) }
+            defaults.set(pageGuideColumn, forKey: "pageGuideColumn")
+        }
+    }
     @Published var spellCheck: Bool { didSet { defaults.set(spellCheck, forKey: "spellCheck") } }
     @Published var highlightMatches: Bool { didSet { defaults.set(highlightMatches, forKey: "highlightMatches") } }
     @Published var defaultLineEnding: LineEnding { didSet { defaults.set(defaultLineEnding.rawValue, forKey: "defaultLineEnding") } }
@@ -191,6 +196,8 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle(L("Sort notes by date changed"), isOn: $settings.sortByDate)
         }
+        // The list on the left is sorted when it is read: read it again, otherwise the switch had no effect.
+        .onChange(of: settings.sortByDate) { _, _ in model.reloadTree() }
     }
 
     private var editor: some View {
@@ -234,7 +241,7 @@ struct SettingsView: View {
             LabeledContent(L("Font size")) {
                 HStack(spacing: 6) {
                     Text("\(Int(settings.fontSize)) pt").monospacedDigit()
-                    Stepper(L("Font size"), value: $settings.fontSize, in: 8...48, step: 1).labelsHidden()
+                    Stepper(L("Font size"), value: $settings.fontSize, in: 8...72, step: 1).labelsHidden()
                 }
             }
             LabeledContent(L("Preview")) {
