@@ -79,8 +79,22 @@ enum SelfTest {
             check(textView.string == "a!\nb!\nc!", "Tippen an allen Cursorn")
             textView.deleteBackward(nil)
             check(textView.string == "a\nb\nc", "Löschen an allen Cursorn")
+            let board = NSPasteboard(name: NSPasteboard.Name("NotizEditorSelfTest"))
+            board.clearContents()
+            board.setString("+", forType: .string)
+            _ = textView.readSelection(from: board, type: .string)
+            check(textView.string == "a+\nb+\nc+", "Einsetzen an allen Cursorn")
+            textView.deleteBackward(nil)
             textView.cancelOperation(nil)
             check(textView.editRanges.count == 1, "Esc: zurück zu einem Cursor")
+            board.clearContents()
+            board.setString("x\r\ny\rz", forType: .string)
+            textView.selectAll(nil)
+            _ = textView.readSelection(from: board, type: .string)
+            check(textView.string == "x\ny\nz" && textView.lineCount == 3, "Eingesetzte Windows-/Mac-Zeilenenden werden zu \\n")
+            board.releaseGlobally()
+            textView.selectAll(nil)
+            textView.insertText("a\nb\nc", replacementRange: NSRange(location: NSNotFound, length: 0))
 
             // Without real key presses all changes since opening are one undo step,
             // so the undo tests use freshly opened files.

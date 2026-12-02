@@ -405,6 +405,17 @@ final class EditorTextView: NSTextView {
         super.insertText(string, replacementRange: replacementRange)
     }
 
+    /// Pasting (and dropping text). Text from other apps may end its lines with "\r\n" (Windows) or "\r" (old Macs);
+    /// in the editor every line ends with "\n", otherwise line numbers and the line commands go wrong. With several
+    /// insertion points the text goes in at each of them, like typing.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if type == .string, let text = pboard.string(forType: .string), hasMultipleEditPoints || text.utf16.contains(13) {
+            insertText(TextFile.normalizeLineEndings(text), replacementRange: NSRange(location: NSNotFound, length: 0))
+            return true
+        }
+        return super.readSelection(from: pboard, type: type)
+    }
+
     private func character(at index: Int) -> String? {
         let string = self.string as NSString
         guard index >= 0, index < string.length else { return nil }
